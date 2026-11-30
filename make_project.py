@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# make_project.py  v3.0  (Marathi Lekhan keyboard, key table v1.07)
 # This script re-creates the whole Android project (all folders and files).
 # GitHub Actions runs it automatically. You do not need to run it yourself.
 import os
@@ -17,8 +18,8 @@ android {
         applicationId = "com.marathi.keyboard"
         minSdk = 24
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -143,20 +144,37 @@ class MarathiIME : InputMethodService() {
         isClickable = true
         setOnClickListener {
             performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            onClick()
+            safe { onClick() }
         }
         if (onLong != null) {
-            setOnLongClickListener { onLong(); true }
+            setOnLongClickListener { safe { onLong() }; true }
+        }
+    }
+
+    private var repeating = false
+    private val repeatRunnable = object : Runnable {
+        override fun run() {
+            if (!repeating) return
+            safe { backspace() }
+            handler.postDelayed(this, 60)
+        }
+    }
+
+    private fun stopRepeat() {
+        repeating = false
+        handler.removeCallbacks(repeatRunnable)
+    }
+
+    private fun safe(block: () -> Unit) {
+        try {
+            block()
+        } catch (e: Exception) {
+            buf.setLength(0)
+            clearSuggestions()
         }
     }
 
     private fun backKey(weight: Float): TextView {
-        val repeat = object : Runnable {
-            override fun run() {
-                backspace()
-                handler.postDelayed(this, 60)
-            }
-        }
         return key("⌫", weight, true) { }.apply {
             setOnClickListener(null)
             setOnTouchListener { v, ev ->
@@ -164,12 +182,14 @@ class MarathiIME : InputMethodService() {
                     MotionEvent.ACTION_DOWN -> {
                         v.isPressed = true
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        backspace()
-                        handler.postDelayed(repeat, 400)
+                        safe { backspace() }
+                        stopRepeat()
+                        repeating = true
+                        handler.postDelayed(repeatRunnable, 400)
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                         v.isPressed = false
-                        handler.removeCallbacks(repeat)
+                        stopRepeat()
                     }
                 }
                 true
@@ -190,6 +210,7 @@ class MarathiIME : InputMethodService() {
 
     private fun renderKeys() {
         val box = keysBox ?: return
+        stopRepeat()
         box.removeAllViews()
         letterKeys.clear()
         shiftKey = null
@@ -278,8 +299,30 @@ class MarathiIME : InputMethodService() {
                 variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
                 variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS ||
                 variation == InputType.TYPE_TEXT_VARIATION_URI))
-        marathi = userMarathi && !forceEnglish
-        renderKeys()
+        val newMarathi = userMarathi && !forceEnglish
+        if (newMarathi != marathi || symbols) {
+            marathi = newMarathi
+            symbols = false
+            renderKeys()
+        } else {
+            refreshShift()
+        }
+    }
+
+    override fun onFinishInputView(finishingInput: Boolean) {
+        super.onFinishInputView(finishingInput)
+        stopRepeat()
+    }
+
+    override fun onWindowHidden() {
+        super.onWindowHidden()
+        stopRepeat()
+    }
+
+    override fun onDestroy() {
+        stopRepeat()
+        handler.removeCallbacksAndMessages(null)
+        super.onDestroy()
     }
 
     override fun onFinishInput() {
@@ -442,7 +485,7 @@ class SetupActivity : Activity() {
         }
         layout.addView(TextView(this).apply {
             textSize = 17f
-            text = "मराठी लेखन कीबोर्ड\n\n" +
+            text = "मराठी लेखन कीबोर्ड v3.0 (की-तक्ता v1.07)\n\n" +
                 "१) पहिले बटण दाबा आणि 'मराठी लेखन' चालू करा.\n" +
                 "२) दुसरे बटण दाबा आणि 'मराठी लेखन' निवडा.\n" +
                 "३) खालच्या चौकटीत टाइप करून पाहा.\n\n" +
